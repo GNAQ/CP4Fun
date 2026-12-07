@@ -1,145 +1,176 @@
+#include <algorithm>
 #include<bits/stdc++.h>
+#include <utility>
 using namespace std;
 using ll = long long;
 
 const ll mod = 1e9+7;
 int a[100010];
-int buc[500010];
-int bucp[500010]; // reverse map of prime_xs
-vector<int> appear;
-vector<pair<int,int>> prime_xs;
+int dp[100010][37][19];
+int xi, n;
+vector<pair<int, int>> ri;
+vector<int> primes;
+vector<vector<pair<int, int>>> qi, adef; //qi[i] = {id, cnt} of prime valued of `pr[i]`
 
-int frac[2200010], ifrac[2200010];
-
-ll dp[30][30][30];
-
-ll C(int _n, int _m) {
-	return (1LL * frac[_n] * ifrac[_m] % mod * ifrac[_n - _m]) % mod;
+void defactor(int num, vector<pair<int, int>> &target)
+{
+    int lim = sqrt(num) + 1;
+    for (int i = 2; i <= lim; i++) {
+        int cnt = 0;
+        while (num % i == 0) {
+            num = num / i;
+            cnt++;
+        }
+        if (cnt) {
+            target.push_back(make_pair(i, cnt));
+        }
+    }
+    if (num > 1) {
+        target.push_back(make_pair(num, 1));
+    }
+    return;
 }
 
-ll fastpow(ll x, ll p) {
-	ll r = 1;
-	while (p) {
-		if (p & 1) r = r * x % mod;
-		x = x * x % mod;
-		p >>= 1;
-	}
-	return r;
+void clean() {
+    ri.clear();
+    primes.clear();
+    qi.clear();
+    adef.clear();
 }
 
-void init() {
-	frac[0] = 1;
-	ifrac[0] = 1;
-	for (int i = 1; i <= 2200000; i++) {
-		frac[i] = (1LL * frac[i - 1] * i) % mod;
-	}
-	
+void solve() {
+    for (auto i : ri) {
+        if (!std::binary_search(primes.begin(), primes.end(), i.first)) {
+            cout << 0 << endl;
+            clean();
+            return;
+        }
+    }
+    // build qi
+    qi.resize(primes.size());
+    for (int i = 1; i <= n; i++) {
+        for (const auto& aiq : adef[i - 1]) {
+            auto j = std::lower_bound(primes.begin(), primes.end(), aiq.first);
+            qi[j - primes.begin()].push_back(make_pair(i, aiq.second));
+        }
+    }
+    
+    ll ans = 1;
+    for (int i = 0; i < primes.size(); i++) {
+        auto rid = lower_bound(ri.begin(), ri.end(), make_pair(primes[i], 0));
+        if ((rid != ri.end()) && (rid->first == primes[i])) {
+            // printf("searching %d\n", primes[i]);
+            // get the max expotential 
+            int u_lim = 0, r_exp = rid->second;
+            // go DP
+            dp[0][0][0] = 1;
+            for (int j = 1; j <= qi[i].size(); j++) {
+                int M_exp = qi[i][j - 1].second;
+                u_lim = max(u_lim, M_exp + r_exp);
+                for (int k = 0; k <= u_lim; k++) { // sum of current selected expotentials
+                    for (int w = 0; w <= M_exp && k+w <= u_lim; w++) {
+                        // update dp[j][k+w][...] with discussion of 3rd dim [max_exp]
+                        for (int l = w + 1; l <= u_lim - r_exp; l++) {
+                            dp[j][k+w][l] = (dp[j][k+w][l] + dp[j - 1][k][l]) % mod;
+                        }
+                        // if l == w then we could use prior 3rd dim < w
+                        for (int l = 0; l <= w; l++) {
+                            dp[j][k+w][w] = (dp[j][k+w][w] + dp[j - 1][k][l]) % mod;
+                        }
+                    }
+                }
+            }
+            int tmp = 0, j = qi[i].size();
+            for (int k = r_exp; k <= u_lim; k++) {
+                // printf("adding prime %d's dp[%d][%d]=%d\n", primes[i], k, k - r_exp, dp[j][k][k - r_exp]);
+                tmp = (tmp + dp[j][k][k - r_exp]) % mod;
+            }
+            ans = 1LL * ans * tmp % mod;
+            // clean
+            for (int j = 0; j <= qi[i].size(); j++) {
+                memset(dp[j], 0, sizeof(dp[j]));
+            }
+        } 
+        else {
+            // sum up all non-ri qis
+            int tmp = 1;
+            for (auto i : qi[i]) {
+                tmp = (tmp + i.second);
+            }
+            ans = 1LL * ans * tmp % mod;
+        }
+    }
+    cout << ans << endl;
+    clean();
 }
 
 int main() {
-	int t;
-	cin >> t;
-	while (t--) {
-		int n, x;
-		cin >> n >> x;
-		int x_pos_cnt = 0;
-		// deal with x first
-		{
-			int q = x, lim = sqrt(x) + 1, cnt = 0;
-			for (int j = 2; j <= lim ;j++) {
-				cnt = 0;
-				while (q % j == 0) {
-					cnt++;
-					q = q / j;
-				}
-				if (cnt > 0) {
-					prime_xs.push_back(pair<int, int>(j, cnt));
-					bucp[q] = prime_xs.size();
-				}
-			}
-			if (q > 1) {
-				prime_xs.push_back(pair<int, int>(q, 1));
-				bucp[q] = prime_xs.size();
-			}
-		}
-		for (int i = 1; i <= prime_xs.size(); i++) {
-			for (int j = 0; j <= 23; j++) {
-				for (int k = 0; k <= prime_xs[i - 1].second + 1; k++) {
-					dp[i][j][k] = 0;
-				}
-			}
-			dp[i][0][0] = 1;
-		}
-		
-		for (int i = 1; i <= n; i++) {
-			cin >> a[i];
-			int q = a[i];
-			int lim = sqrt(q) + 1;
-			for (int j = 2; j <= lim; j++) {
-				int cnt = 0;
-				while (q % j == 0) {
-					if (buc[j] == 0) {
-						appear.push_back(j);
-					}
-					buc[j]++;
-					cnt++;
-					q = q / j;
-				}
-				// update dp
-				if (bucp[q] != 0) {
-					int idx = bucp[q];
-					printf("Solving %d-th prime with a[%d]\n", idx, i);
-					int lim = prime_xs[idx - 1].second;
-					for (int k = 3; k >= 0; k--) {
-						for (int l = lim; l >= 0; l--) {
-							if (k == 0 && l == 0) continue;
-							ll adv = 0;
-							if (k <= cnt) { // 自己做最高的 k，从前面抓凑剩下的 l
-								for (int u = 0; u <= l && u <= k; u++) {
-									// if (u > l - u)
-									adv = (adv + dp[idx][u][l - u]) % mod;
-								}
-								printf("contrib %d to become k\n", adv);
-							}
-							// 自己做 l，注意这样要拿少于等于k个
-							for (int u = 1; u <= cnt && u <= k && u <= l; u++) { 
-								adv = (adv + dp[idx][k][l - u]);
-							}
-							dp[idx][k][l] = (dp[idx][k][l] + adv) % mod;
-							printf("Update dp[%d][%d][%d] to %lld\n", idx, k, l, dp[idx][k][l]);
-						}
-					}
-				}
-			}
-			if (q > 1) {
-				if (buc[q] == 0) {
-					appear.push_back(q);
-				}
-				buc[q]++;
-			}
-		}
-		
-		ll ans = 1;
-		for (auto v : appear) {
-			if (bucp[v] == 0) {
-				ans = (1LL * ans * (buc[v] + 1)) % mod;
-			}
-			buc[v] = 0;
-		}
-		for (auto v : prime_xs) {
-			printf("![%d %d]\n", v.first, v.second);
-			ll tmp = 0, lim = v.second, idx = bucp[v.first];
-			for (int i = 1; i <= 23; i++) { // enum k 
-				tmp = (tmp + dp[idx][i][lim]) % mod;
-			}
-			ans = (1LL * ans * tmp);
-		}
-		cout << ans << endl;
-		
-		for (auto px : prime_xs) bucp[px.first] = 0;
-		appear.clear();
-		appear.shrink_to_fit();
-		prime_xs.clear();
-		prime_xs.shrink_to_fit();
-	}
+    int t; cin >> t;
+    while (t--) {
+        cin >> n >> xi;
+        defactor(xi, ri);
+        for (int i = 1; i <= n; i++) {
+            cin >> a[i];
+            vector<pair<int, int>> de;
+            defactor(a[i], de);
+            for (auto j : de) {
+                primes.push_back(j.first);
+            }
+            adef.push_back(de);
+        }
+        std::sort(primes.begin(), primes.end());
+        primes.erase(unique(primes.begin(), primes.end()), primes.end());
+        solve();
+    }
 }
+
+/*
+F2. Elections in Saransk (hard version)
+
+题意：每个人从 a_i 的因子里选一个 p_i，问有多少个数组 p 满足 x * lcm(p) = prod(p)。
+n <= 1e5，x, a_i <= 5e5。
+
+1. 按质数拆开
+
+对某个质数 q，记 e_i = v_q(p_i)，满足 0 <= e_i <= v_q(a_i)，再记 r = v_q(x)。
+lcm 在 q 上的指数是 max e_i，乘积在 q 上的指数是 sum e_i，所以原式等价于对每个 q 都有
+    sum e_i - max e_i = r
+各个质数之间互相独立，答案就是每个质数的方案数相乘。
+如果 x 的某个质因子在所有 a_i 里都没出现，就凑不出 r，答案是 0。
+
+可以用 x = 2 理解一下：(2*5, 2*7) 的指数是 (1, 1)，和是 2、最大值是 1，差正好是 1；
+(2^2*3, 2*7) 的指数是 (2, 1)，差也是 1，同样合法。
+也就是说，"除掉最大的那一份以外，剩下的指数加起来正好等于 x 的指数"。
+同一个 a_i 里的 2^2 自己凑不出这个差，因为只有一个人时 sum = max。
+
+2. q 不整除 x（r = 0）
+
+sum - max = 0 说明最多只有一个人的指数不为 0。全选 0 算 1 种；
+如果让第 i 个人非零，他的指数可以取 1..v_q(a_i)。所以方案数是
+    1 + sum v_q(a_i)
+F1 里每个人的指数都是 1，这时就退化成 1 + cnt。
+注意样例里不整除 x 的质数指数恰好都是 1，所以测不出这里写成 cnt + 1 的错误。
+
+3. q 整除 x（r > 0）
+
+只看含 q 的那些 a_i（不含 q 的只能选 0，不影响结果），设一共有 cnt 个，第 j 个的指数上限是 M_j。
+dp[j][s][m] 表示处理完前 j 个、指数和为 s、最大值为 m 的方案数，初值 dp[0][0][0] = 1。
+第 j 个人选 w (0 <= w <= M_j) 时：
+    m > w：dp[j][s+w][m] += dp[j-1][s][m]
+    m <= w：dp[j][s+w][w] += sum_{m' <= w} dp[j-1][s][m']
+最后的答案是 sum_m dp[cnt][m+r][m]。
+
+4. 剪枝和数组大小
+
+选一个 w 之后，新的 (s - m) = (s - m) + min(m, w)，只增不减。
+所以一旦 s - m > r，这个状态以后再也回不到 r，可以直接丢掉。
+又因为 m 不超过前 j 个数的最大指数，有用的状态一定满足
+    s <= m + r <= max(M_1..M_j) + r = u_lim
+转移时只保留 s + w <= u_lim 的部分就行。
+a_i, x <= 5e5，所以单个质数的指数最多是 18（2^18 = 262144），s <= 36，开 dp[][37][19] 就够了。
+
+5. 复杂度
+
+分解质因数是 O(n * sqrt(A))。x 最多有 6 个不同的质因子（2*3*5*7*11*13*17 > 5e5），
+每个元素的 DP 代价是 O(u_lim * M_j * maxM)，最坏情况大约 1e5 * 37 * 19 * 19。
+*/
